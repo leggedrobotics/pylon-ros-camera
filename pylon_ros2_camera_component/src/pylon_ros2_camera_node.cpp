@@ -972,6 +972,7 @@ bool PylonROS2CameraNode::startGrabbing()
       // override initial camera info if the url is valid
       if (this->camera_info_manager_->loadCameraInfo(this->pylon_camera_parameter_set_.cameraInfoURL()))
       {
+        this->scaleCalibrationToImage();
         if (this->pylon_camera_parameter_set_.enable_rect_)
         {
           this->setupRectification();
@@ -5379,6 +5380,41 @@ void PylonROS2CameraNode::setupInitialCameraInfo(sensor_msgs::msg::CameraInfo& c
   // zeroed out. In particular, clients may assume that K[0] == 0.0
   // indicates an uncalibrated camera.
   cam_info_msg.header = header;
+}
+
+// With scaling_factor, a calibration of a centred full-resolution ROI (the
+// calibration's size, centred on the sensor) is mapped onto the scaled image:
+// sensor pixel x = x_cal + (sensor - cal) / 2, image pixel
+// u = (x - scaling_offset_x + 0.5) / factor - 0.5 - ROI offset. Distortion and
+// R are unchanged.
+void PylonROS2CameraNode::scaleCalibrationToImage()
+{
+  sensor_msgs::msg::CameraInfo info = this->camera_info_manager_->getCameraInfo();
+  const auto sensor = this->pylon_camera_->fullSensorSize();
+  const double f = this->pylon_camera_->currentScalingFactor();
+  const auto roi = this->pylon_camera_->currentROI();
+  if (this->pylon_camera_parameter_set_.scaling_factor_ <= 0.0 || sensor.first == 0 ||
+      (info.width == roi.width && info.height == roi.height && f == 1.0) ||
+      info.width > sensor.first || info.height > sensor.second)
+  {
+    return;
+  }
+  const double dx = 0.5 * (static_cast<double>(sensor.first) - info.width) -
+    this->pylon_camera_parameter_set_.scaling_offset_x_;
+  const double dy = 0.5 * (static_cast<double>(sensor.second) - info.height) -
+    this->pylon_camera_parameter_set_.scaling_offset_y_;
+  const auto u = [&](double x) {return (x + dx + 0.5) / f - 0.5 - roi.x_offset;};
+  const auto v = [&](double y) {return (y + dy + 0.5) / f - 0.5 - roi.y_offset;};
+  info.k[0] /= f; info.k[1] /= f; info.k[2] = u(info.k[2]);
+  info.k[4] /= f; info.k[5] = v(info.k[5]);
+  info.p[0] /= f; info.p[1] /= f; info.p[2] = u(info.p[2]); info.p[3] /= f;
+  info.p[5] /= f; info.p[6] = v(info.p[6]); info.p[7] /= f;
+  RCLCPP_INFO(LOGGER, "Calibration %ux%u scaled to the %ux%u image (x%.4f): fx %.2f, cx %.2f, cy %.2f",
+              info.width, info.height, roi.width, roi.height, f, info.k[0], info.k[2], info.k[5]);
+  info.width = roi.width;
+  info.height = roi.height;
+  info.roi = sensor_msgs::msg::RegionOfInterest();
+  this->camera_info_manager_->setCameraInfo(info);
 }
 
 void PylonROS2CameraNode::setupRectification()

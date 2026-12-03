@@ -1743,6 +1743,11 @@ protected:
    * in case that a valid camera info has been set
    * @return
    */
+  /**
+   * With scaling_factor: the loaded full-resolution calibration mapped onto the scaled image.
+   */
+  void scaleCalibrationToImage();
+
   void setupRectification();
 
   /**

@@ -163,6 +163,92 @@ bool PylonROS2CameraImpl<CameraTraitT>::isROIActive()
 }
 
 template <typename CameraTraitT>
+double PylonROS2CameraImpl<CameraTraitT>::currentScalingFactor()
+{
+    GenApi::CFloatPtr factor = cam_->GetNodeMap().GetNode("BslScalingFactor");
+    return factor.IsValid() && GenApi::IsReadable(factor) ? factor->GetValue() : 1.0;
+}
+
+template <typename CameraTraitT>
+std::pair<size_t, size_t> PylonROS2CameraImpl<CameraTraitT>::fullSensorSize()
+{
+    return {full_sensor_width_, full_sensor_height_};
+}
+
+// One dimension of a centred ROI: size (0: the maximum) and offset, both on the
+// node's increments.
+inline void setCentredROI(GenApi::CIntegerPtr size, GenApi::CIntegerPtr offset, int64_t wanted)
+{
+    offset->SetValue(offset->GetMin());
+    const int64_t max = size->GetMax();
+    const int64_t inc = std::max<int64_t>(size->GetInc(), 1);
+    int64_t value = wanted > 0 ? std::min(wanted, max) : max;
+    value -= (value - size->GetMin()) % inc;
+    size->SetValue(value);
+    const int64_t off_inc = std::max<int64_t>(offset->GetInc(), 1);
+    int64_t off = (max - value) / 2;
+    off -= off % off_inc;
+    offset->SetValue(off);
+}
+
+template <typename CameraTraitT>
+bool PylonROS2CameraImpl<CameraTraitT>::applyScalingAndROI(const PylonROS2CameraParameter& parameters)
+{
+    if (parameters.scaling_factor_ <= 0.0)
+    {
+        return true;  // the camera's scaling and ROI as they are
+    }
+    try
+    {
+        GenApi::INodeMap& nodes = cam_->GetNodeMap();
+        GenApi::CFloatPtr factor = nodes.GetNode("BslScalingFactor");
+        const bool scalable = factor.IsValid() && GenApi::IsWritable(factor);
+        if (scalable)
+        {
+            factor->SetValue(1.0);
+        }
+        else if (parameters.scaling_factor_ != 1.0)
+        {
+            RCLCPP_ERROR_STREAM(LOGGER_BASE, "scaling_factor " << parameters.scaling_factor_
+                << ": BslScalingFactor is not writable (it needs a debayered pixel format such as rgb8)");
+            return false;
+        }
+
+        // The whole sensor at full resolution, for scaling a calibration made there
+        cam_->OffsetX.SetValue(cam_->OffsetX.GetMin());
+        cam_->OffsetY.SetValue(cam_->OffsetY.GetMin());
+        full_sensor_width_ = static_cast<size_t>(cam_->Width.GetMax());
+        full_sensor_height_ = static_cast<size_t>(cam_->Height.GetMax());
+
+        if (scalable && parameters.scaling_factor_ != 1.0)
+        {
+            const double wanted = std::clamp(parameters.scaling_factor_, factor->GetMin(), factor->GetMax());
+            if (wanted != parameters.scaling_factor_)
+            {
+                RCLCPP_WARN_STREAM(LOGGER_BASE, "scaling_factor " << parameters.scaling_factor_
+                    << " is outside [" << factor->GetMin() << ", " << factor->GetMax() << "]: using " << wanted);
+            }
+            factor->SetValue(wanted);
+        }
+
+        setCentredROI(GenApi::CIntegerPtr(nodes.GetNode("Width")), GenApi::CIntegerPtr(nodes.GetNode("OffsetX")),
+                      parameters.image_width_);
+        setCentredROI(GenApi::CIntegerPtr(nodes.GetNode("Height")), GenApi::CIntegerPtr(nodes.GetNode("OffsetY")),
+                      parameters.image_height_);
+        RCLCPP_INFO_STREAM(LOGGER_BASE, "Scaling x" << currentScalingFactor() << " of the "
+            << full_sensor_width_ << "x" << full_sensor_height_ << " sensor: " << cam_->Width.GetValue() << "x"
+            << cam_->Height.GetValue() << " at (" << cam_->OffsetX.GetValue() << ", " << cam_->OffsetY.GetValue()
+            << ")");
+        return true;
+    }
+    catch (const GenICam::GenericException& e)
+    {
+        RCLCPP_ERROR_STREAM(LOGGER_BASE, "Failed to apply scaling_factor and the ROI: " << e.GetDescription());
+        return false;
+    }
+}
+
+template <typename CameraTraitT>
 size_t PylonROS2CameraImpl<CameraTraitT>::currentBinningX()
 {
     if ( GenApi::IsAvailable(cam_->BinningHorizontal) )
@@ -561,9 +647,24 @@ bool PylonROS2CameraImpl<CameraTraitT>::startGrabbing(const PylonROS2CameraParam
             }
         }
 
+        // Scaling needs the final pixel format (debayered ones only).
+        if (!applyScalingAndROI(parameters))
+        {
+            return false;
+        }
+
         // Changing PixelFormat resets ImageCompressionMode on ace2 cameras,
         // so (re-)apply the compression setup after the encoding is final.
-        if (!parameters.image_compression_mode_.empty() && parameters.image_compression_mode_ != "Off")
+        if (parameters.image_compression_mode_ == "Off")
+        {
+            // Off explicitly: an unchanged pixel format keeps an earlier run's mode.
+            GenApi::CEnumerationPtr comp_mode = cam_->GetNodeMap().GetNode("ImageCompressionMode");
+            if (comp_mode.IsValid() && GenApi::IsWritable(comp_mode))
+            {
+                comp_mode->FromString("Off");
+            }
+        }
+        else if (!parameters.image_compression_mode_.empty())
         {
             try
             {

@@ -119,6 +119,10 @@ public:
 
     virtual bool isROIActive() override;
 
+    virtual double currentScalingFactor() override;
+
+    virtual std::pair<size_t, size_t> fullSensorSize() override;
+
     virtual size_t currentBinningX() override;
 
     virtual size_t currentBinningY() override;
@@ -556,6 +560,13 @@ protected:
     virtual bool grab(Pylon::CBaslerUniversalGrabResultPtr& grab_result);
 
     bool configureTimestamping(const PylonROS2CameraParameter& parameters);
+
+    // scaling_factor and the centred image_width x image_height ROI after it
+    bool applyScalingAndROI(const PylonROS2CameraParameter& parameters);
+
+    // The whole sensor at full resolution, recorded by applyScalingAndROI
+    size_t full_sensor_width_ = 0;
+    size_t full_sensor_height_ = 0;
 
     virtual bool setupSequencer(const std::vector<float>& exposure_times,
                                 std::vector<float>& exposure_times_set);

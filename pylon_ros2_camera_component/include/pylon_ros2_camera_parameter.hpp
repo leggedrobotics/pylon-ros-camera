@@ -300,6 +300,26 @@ public:
     double image_compression_ratio_;
 
     /**
+     * In-camera downscaling (BslScalingFactor, ace 2 Pro; debayered pixel
+     * formats only) and a centred ROI of image_width x image_height after it
+     * (0: the maximum). 0 leaves the camera's scaling and ROI as they are; set,
+     * both are applied on every start, so no earlier run's ROI carries over.
+     * A calibration of a centred full-resolution ROI is scaled to match.
+     */
+    double scaling_factor_;
+    int image_width_;
+    int image_height_;
+
+    /**
+     * Where the camera puts the scaled image on the sensor, beyond the centre
+     * convention, in full-resolution pixels: sensor x = (u + 0.5) * factor -
+     * 0.5 + scaling_offset_x. Measured per camera model; used only to scale
+     * the calibration.
+     */
+    double scaling_offset_x_;
+    double scaling_offset_y_;
+
+    /**
      * Illumination mode for the Basler Stereo ace camera.
      * Controls whether the IR projector runs during acquisition:
      *   AlwaysActive (default)    - projector always on; recommended by Basler for
