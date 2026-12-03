@@ -29,6 +29,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 #include <vector>
 #include <map>
 #include <memory>
@@ -348,6 +349,17 @@ public:
      * remain {0,0,0,0} which is the ROS convention for "full resolution".
      */
     virtual bool isROIActive() = 0;
+
+    /**
+     * In-camera downscaling (BslScalingFactor): 1 without it.
+     */
+    virtual double currentScalingFactor() = 0;
+
+    /**
+     * Width and height of the whole sensor at full resolution, px, as found
+     * when scaling_factor was applied (0 x 0 without it).
+     */
+    virtual std::pair<size_t, size_t> fullSensorSize() = 0;
 
     /**
      * Returns the current horizontal binning_x setting.

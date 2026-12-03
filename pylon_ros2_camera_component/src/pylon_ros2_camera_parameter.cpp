@@ -68,6 +68,11 @@ PylonROS2CameraParameter::PylonROS2CameraParameter() :
     image_compression_mode_("Off"),
     image_compression_rate_option_(""),
     image_compression_ratio_(85.0),
+    scaling_factor_(0.0),
+    image_width_(0),
+    image_height_(0),
+    scaling_offset_x_(0.0),
+    scaling_offset_y_(0.0),
     stereo_ace_illumination_mode_("AlwaysActive"),
     inter_pkg_delay_(0),
     frame_transmission_delay_(0),
@@ -465,6 +470,44 @@ void PylonROS2CameraParameter::readFromRosParameterServer(rclcpp::Node& nh)
     }
 
     nh.get_parameter("image_compression_ratio", this->image_compression_ratio_);
+
+    // scaling_factor, image_width, image_height
+    RCLCPP_DEBUG(LOGGER, "---> scaling_factor");
+
+    if (!nh.has_parameter("scaling_factor"))
+    {
+        nh.declare_parameter<double>("scaling_factor", 0.0);
+    }
+
+    nh.get_parameter("scaling_factor", this->scaling_factor_);
+
+    if (!nh.has_parameter("image_width"))
+    {
+        nh.declare_parameter<int>("image_width", 0);
+    }
+
+    nh.get_parameter("image_width", this->image_width_);
+
+    if (!nh.has_parameter("image_height"))
+    {
+        nh.declare_parameter<int>("image_height", 0);
+    }
+
+    nh.get_parameter("image_height", this->image_height_);
+
+    if (!nh.has_parameter("scaling_offset_x"))
+    {
+        nh.declare_parameter<double>("scaling_offset_x", 0.0);
+    }
+
+    nh.get_parameter("scaling_offset_x", this->scaling_offset_x_);
+
+    if (!nh.has_parameter("scaling_offset_y"))
+    {
+        nh.declare_parameter<double>("scaling_offset_y", 0.0);
+    }
+
+    nh.get_parameter("scaling_offset_y", this->scaling_offset_y_);
 
     // stereo_ace_illumination_mode
     RCLCPP_DEBUG(LOGGER, "---> stereo_ace_illumination_mode");
